@@ -1,10 +1,14 @@
 package com.dreu.xaerossharedwaypoints.client;
 
+import com.dreu.xaerossharedwaypoints.mixin.GuiAddWaypointAccessor;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.ModList;
@@ -12,6 +16,7 @@ import net.minecraftforge.fml.common.Mod;
 import xaero.common.minimap.waypoints.Waypoint;
 import xaero.hud.minimap.world.MinimapWorld;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
@@ -26,6 +31,9 @@ public final class ClientEntry {
   private static final int RETRIES = 2;
   private static int failures;
   private static boolean stopped;
+  private static Screen shareScreen;
+  private static ShareButton shareButton;
+  private static boolean sharedInitially;
 
   private ClientEntry() {}
 
@@ -38,23 +46,59 @@ public final class ClientEntry {
   public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
     failures = 0;
     stopped = false;
+    shareScreen = null;
+    shareButton = null;
     run(XaeroSync::clear);
+  }
+
+  @SubscribeEvent
+  public static void onScreenInit(ScreenEvent.Init.Post event) {
+    if (!(event.getScreen() instanceof GuiAddWaypointAccessor gui)) return;
+    Screen screen = event.getScreen();
+    boolean shared;
+    if (screen != shareScreen) {
+      shareScreen = screen;
+      sharedInitially = !gui.isAdding() && allShared(gui.getWaypointsEdited());
+      shared = gui.isAdding() || sharedInitially;
+    } else {
+      shared = shareButton.shared();
+    }
+    boolean several = gui.getEditForms().size() > 1;
+    shareButton = new ShareButton(screen.width / 2 + (several ? 104 : 106), several ? 104 : 56, several ? 76 : 99, shared, () -> canShare(world(gui)));
+    event.addListener(shareButton);
+
+    Button original = gui.getConfirmButton();
+    ShareButton button = shareButton;
+    Button wrapped = Button.builder(original.getMessage(), pressed -> {
+          original.onPress();
+          if (button.shared() != sharedInitially) setShared(world(gui), new ArrayList<>(gui.getWaypointsEdited()), button.shared());
+        })
+        .bounds(original.getX(), original.getY(), original.getWidth(), original.getHeight())
+        .build();
+    wrapped.active = original.active;
+    event.removeListener(original);
+    event.addListener(wrapped);
+    gui.setConfirmButton(wrapped);
   }
 
   public static void receive(Object packet) {
     run(() -> XaeroSync.receive(packet));
   }
 
-  public static boolean canShare(MinimapWorld world) {
+  private static boolean canShare(MinimapWorld world) {
     return test(() -> XaeroSync.canShare(world));
   }
 
-  public static boolean allShared(List<Waypoint> waypoints) {
+  private static boolean allShared(List<Waypoint> waypoints) {
     return test(() -> !waypoints.isEmpty() && waypoints.stream().allMatch(XaeroSync::isShared));
   }
 
-  public static void setShared(MinimapWorld world, List<Waypoint> waypoints, boolean share) {
+  private static void setShared(MinimapWorld world, List<Waypoint> waypoints, boolean share) {
     run(() -> XaeroSync.setShared(world, waypoints, share));
+  }
+
+  private static MinimapWorld world(GuiAddWaypointAccessor gui) {
+    return gui.getManager().getWorld(gui.getWorlds().getCurrentKey());
   }
 
   private static boolean test(BooleanSupplier supplier) {
