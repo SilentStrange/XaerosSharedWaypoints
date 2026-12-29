@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "package": "com.dreu.xaerossharedwaypoints.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "minVersion": "0.8",
+  "refmap": "xaeros_shared_waypoints.refmap.json",
+  "client": [
+    "GuiAddWaypointMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
